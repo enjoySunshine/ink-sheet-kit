@@ -1,5 +1,6 @@
 const { cagColor, cssStyle, css2cag } = require('./helpers')
 const { pxPmm } = require('./constants')
+const { styleFillValue } = require('./svgStyleSheet')
 
 const svgCore = (obj, element) => {
   if ('id' in element) { obj.id = element.id }
@@ -18,6 +19,12 @@ const svgPresentation = (obj, element) => {
     const s = cssStyle(element, 'fill')
     if (s) {
       obj.fill = cagColor(s)
+    } else {
+      // fall back to a matching rule from the style sheet
+      const f = styleFillValue()
+      if (f !== undefined) {
+        obj.fill = cagColor(f)
+      }
     }
   }
   if ('fill-opacity' in element) { obj.opacity = element['fill-opacity'] }

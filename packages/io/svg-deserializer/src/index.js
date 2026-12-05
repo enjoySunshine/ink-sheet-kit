@@ -22,6 +22,7 @@ const { cagLengthX, cagLengthY, svgColorForTarget } = require('./helpers')
 const { svgSvg, svgRect, svgCircle, svgGroup, svgLine, svgPath, svgEllipse, svgPolygon, svgPolyline, svgUse } = require('./svgElementHelpers')
 const shapesMapGeometry = require('./shapesMapGeometry')
 const shapesMapJscad = require('./shapesMapJscad')
+const { resetStyleSheet, addStyleSheet, beginElement, pushElement, popElement } = require('./svgStyleSheet')
 
 /**
  * Deserializer of SVG source data to JSCAD geometries.
@@ -332,10 +333,21 @@ const createSvgParser = (src, pxPmm) => {
   if (pxPmm !== undefined && pxPmm > parser.pxPmm) {
     parser.pxPmm = pxPmm
   }
+  // start with an empty style sheet and element hierarchy
+  resetStyleSheet()
+  let styleText = null
   // extend the parser with functions
   parser.on('error', (e) => {
     console.log(`ERROR: SVG file, line ${parser.line}, column ${parser.column}`)
     console.log(e)
+  })
+
+  parser.on('text', (text) => {
+    if (styleText !== null) styleText += text
+  })
+
+  parser.on('cdata', (text) => {
+    if (styleText !== null) styleText += text
   })
 
   parser.on('opentag', (node) => {
@@ -353,13 +365,19 @@ const createSvgParser = (src, pxPmm) => {
       DEFS: () => { svgInDefs = true; return undefined },
       DESC: () => undefined, // ignored by design
       TITLE: () => undefined, // ignored by design
-      STYLE: () => undefined, // ignored by design
+      STYLE: () => { styleText = ''; return undefined }, // selectors are collected from the text
       undefined: () => console.log('WARNING: unsupported SVG element: ' + node.name)
     }
     node.attributes.position = [parser.line + 1, parser.column + 1]
 
+    // make this element available to the style sheet before building the object
+    beginElement(node.name, node.attributes)
+
     const elementName = node.name.toUpperCase()
     const obj = objMap[elementName] ? objMap[elementName](node.attributes, { svgObjects, customPxPmm: pxPmm }) : undefined
+
+    // this element becomes an ancestor of the following elements
+    pushElement()
 
 
     if (obj) {
@@ -413,6 +431,12 @@ const createSvgParser = (src, pxPmm) => {
       }
     }
 
+    const elementName = node.name.toUpperCase()
+    if (elementName === 'STYLE' && styleText !== null) {
+      addStyleSheet(styleText)
+      styleText = null
+    }
+
     const objMap = {
       SVG: popGroup,
       DEFS: () => { svgInDefs = false },
@@ -420,8 +444,10 @@ const createSvgParser = (src, pxPmm) => {
       G: popGroup,
       undefined: () => { }
     }
-    const elementName = node.name.toUpperCase()
     const obj = objMap[elementName] ? objMap[elementName]() : undefined
+
+    // this element is no longer an ancestor
+    popElement()
 
     // check for completeness
     if (svgGroups.length === 0) {
